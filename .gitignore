@@ -1,0 +1,7 @@
+upload-log-*.jsonl
+test-data/
+*.png
+__pycache__/
+.venv/
+.env
+*.env
