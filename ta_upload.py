@@ -865,9 +865,19 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         for key in SETTINGS
         if key in os.environ or key in file_settings
     }
+    file_name = args.env_file.name if args.env_file else None
+    args.origins = {key: "environment" if key in os.environ else file_name for key in args.settings}
     for key, option in SETTINGS.items():
-        if option and getattr(args, option) is None and args.settings.get(key):
+        if not option:
+            continue
+        if getattr(args, option) is not None:
+            args.origins[key] = "command line"
+        elif args.settings.get(key):
             setattr(args, option, Path(args.settings[key]) if option in ("source", "log_folder") else args.settings[key])
+        else:
+            args.origins[key] = "default"
+    if args.token_file:
+        args.origins[TOKEN_VARIABLE] = f"--token-file {args.token_file}"
     variables = {option: key for key, option in SETTINGS.items() if option}
     for option in ("source", "api", "team"):
         if getattr(args, option) is None:
@@ -898,6 +908,18 @@ def new_log(folder: Path) -> Path:
     raise FileExistsError(f"too many logs named {name} in {folder}")
 
 
+def describe_settings(args: argparse.Namespace, source: Path) -> dict[str, dict[str, str | None]]:
+    """Each setting with where it came from, so a variable left in the shell cannot redirect the upload unnoticed."""
+    origins = args.origins
+    return {
+        "team": {"value": args.team, "from": origins["TIME_ATLAS_TEAM"]},
+        "team folder": {"value": args.team_folder or "(top folder)", "from": origins["TIME_ATLAS_TEAM_FOLDER"]},
+        "local folder": {"value": str(source), "from": origins["TIME_ATLAS_LOCAL_FOLDER"]},
+        "API": {"value": args.api, "from": origins["TIME_ATLAS_API"]},
+        "token": {"value": None, "from": origins.get(TOKEN_VARIABLE, "missing")},
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     source = args.source.resolve()
@@ -911,6 +933,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Cannot write a log in {args.log_folder}: {error}", file=sys.stderr)
         return 2
     output = Output(log_path, args.quiet)
+    settings = describe_settings(args, source)
+    output.say("Settings: " + ", ".join(
+        f"{name} {setting['value']} ({setting['from']})" if setting["value"] else f"{name} ({setting['from']})"
+        for name, setting in settings.items()
+    ))
+    output.log({"event": "settings", **settings})
 
     try:
         max_rate = args.max_rate * 1e6 if args.max_rate else None

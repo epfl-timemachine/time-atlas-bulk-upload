@@ -394,6 +394,21 @@ class SettingsTest(unittest.TestCase):
         )
         self.assertEqual((args.team_folder, args.team), ("from/command-line", "environment-team"))
 
+    def test_settings_line_says_where_each_setting_came_from(self):
+        os.environ["TIME_ATLAS_TEAM"] = "environment-team"
+        args = self.parse(
+            "TIME_ATLAS_LOCAL_FOLDER=/data\nTIME_ATLAS_API=https://api.test/v1\nTIME_ATLAS_TEAM=file-team\n"
+            "TIME_ATLAS_TOKEN=secret\n",
+            "--team-folder",
+            "maps",
+        )
+        settings = ta_upload.describe_settings(args, Path("/data"))
+        self.assertEqual(settings["team"], {"value": "environment-team", "from": "environment"})
+        self.assertEqual(settings["team folder"], {"value": "maps", "from": "command line"})
+        self.assertEqual(settings["local folder"], {"value": "/data", "from": self.env_file.name})
+        self.assertEqual(settings["token"], {"value": None, "from": self.env_file.name})
+        self.assertNotIn("secret", json.dumps(settings))
+
     def test_log_folder_comes_from_the_settings(self):
         args = self.parse(
             "TIME_ATLAS_LOCAL_FOLDER=/data\nTIME_ATLAS_API=https://api.test/v1\nTIME_ATLAS_TEAM=team\n"

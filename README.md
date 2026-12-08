@@ -96,6 +96,12 @@ The last line of the log holds a summary with the rates and the per-file duratio
 
 A setting can be given as an option on the command line, as an environment variable, or in the file given with `--env-file`. The command line wins over the environment, which wins over the file. Only the variables in these tables are accepted in the file.
 
+Each run first prints the settings it uses and where each one came from. A variable left in the shell from an earlier run wins over the file, so check this line before a long upload:
+
+```
+Settings: team <team-uuid> (environment), team folder collections/maps (upload.env), local folder /data/images (upload.env), API https://api.timeatlas.eu/v1 (upload.env), token (upload.env)
+```
+
 ### Where to upload
 
 | Option | Setting | Default | Use |
