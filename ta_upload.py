@@ -3,7 +3,7 @@
 # requires-python = ">=3.10"
 # dependencies = ["httpx>=0.27,<1"]
 # ///
-"""Upload a folder tree of images to a Time Atlas team, skipping the files a previous run already uploaded."""
+"""Upload a folder tree of files to a Time Atlas team, skipping the files a previous run already uploaded."""
 
 from __future__ import annotations
 
@@ -819,7 +819,7 @@ def read_env_file(path: Path) -> dict[str, str]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Upload a folder tree of images to a Time Atlas team. Subfolders become folders in the team's files.",
+        description="Upload a folder tree of files to a Time Atlas team. Subfolders become folders in the team's files.",
     )
     parser.add_argument("source", metavar="local_folder", type=Path, nargs="?", help="local folder to upload (or TIME_ATLAS_LOCAL_FOLDER)")
     parser.add_argument("--env-file", type=Path, help="file with TIME_ATLAS_* settings, one KEY=VALUE per line")
@@ -830,7 +830,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--team-folder", help="team folder that receives the tree, for example collections/maps (or TIME_ATLAS_TEAM_FOLDER)"
     )
     parser.add_argument("--concurrency", type=int, default=2, help="parallel uploads (default 2)")
-    parser.add_argument("--extensions", default=DEFAULT_EXTENSIONS, help=f"file extensions to upload (default {DEFAULT_EXTENSIONS})")
+    parser.add_argument("--extensions", default=DEFAULT_EXTENSIONS, help=f"file extensions to upload (default {DEFAULT_EXTENSIONS}, the image formats)")
     parser.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES, help="skip larger files (default 500 MiB, the server limit)")
     parser.add_argument("--limit", type=int, help="upload at most this many files, for tests")
     parser.add_argument("--retries", type=int, default=5, help="retries per file after a network or server error (default 5)")

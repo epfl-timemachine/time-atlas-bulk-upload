@@ -1,6 +1,8 @@
 # Time Atlas bulk upload
 
-`ta_upload.py` uploads a folder tree of images to the files of a Time Atlas team. Subfolders become folders in the team's files. A new run skips the files the server already has, so an interrupted upload continues where it stopped.
+`ta_upload.py` uploads a local folder tree to the files of a Time Atlas team. Subfolders become folders in the team's files. A new run skips the files the server already has, so an interrupted upload continues where it stopped.
+
+By default it uploads images. With `--extensions` it can also upload other file types that Time Atlas accepts, such as 3D models.
 
 ## Requirements
 
@@ -61,7 +63,7 @@ uv run ta_upload.py /data/images --api https://api.timeatlas.eu/v1 --team <team-
 
 ## Behaviour
 
-- Uploaded extensions are jpg, jpeg, png, tif, tiff and jp2 by default. Hidden files and folders are left out, including the `._` files of macOS.
+- Uploaded extensions are jpg, jpeg, png, tif, tiff and jp2 by default. Another list can be given with `--extensions`, for example `--extensions glb,laz` for 3D models and point clouds. A file type the server does not accept is reported as `rejected`. Hidden files and folders are left out, including the `._` files of macOS.
 - Files over 500 MiB are skipped, because the server refuses them.
 - A file is considered uploaded when the server has a file with the same name and size in the same folder. A file whose name exists with another size is reported as `conflict` and left alone.
 - `--verify` also compares the SHA-256 checksum of those files, which reads them all from disk again. Run it once at the end of a transfer, or after a `mismatch`. A file with the same name and size but another checksum is reported as `conflict`. When the folder also has other files with the same name, such as a second copy or an older version, the file is reported as `duplicate` with the UUIDs of the other files, so they can be deleted.
