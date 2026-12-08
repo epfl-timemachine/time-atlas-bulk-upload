@@ -25,15 +25,15 @@ Put the settings and the token in a file that only you can read, for example `up
 
 ```bash
 umask 077 && cat > upload.env <<'END'
-TIME_ATLAS_SOURCE=/data/images
+TIME_ATLAS_LOCAL_FOLDER=/data/images
 TIME_ATLAS_API=https://api.timeatlas.eu/v1
 TIME_ATLAS_TEAM=<team-uuid>
-TIME_ATLAS_FOLDER=collections/maps
+TIME_ATLAS_TEAM_FOLDER=collections/maps
 TIME_ATLAS_TOKEN=<token>
 END
 ```
 
-`TIME_ATLAS_SOURCE` is the local folder to upload and `TIME_ATLAS_FOLDER` the team folder that receives it. An option on the command line wins over the environment, which wins over the file. The token can also stay out of the file, in the `TIME_ATLAS_TOKEN` variable or in a file given with `--token-file`.
+`TIME_ATLAS_LOCAL_FOLDER` is the folder to upload and `TIME_ATLAS_TEAM_FOLDER` the folder of the team that receives it. [Options](#options) lists all settings.
 
 Check what would be uploaded:
 
@@ -56,7 +56,7 @@ Without a settings file, give everything on the command line:
 
 ```bash
 uv run ta_upload.py /data/images --api https://api.timeatlas.eu/v1 --team <team-uuid> \
-  --token-file ~/.time-atlas-token --folder collections/maps
+  --token-file ~/.time-atlas-token --team-folder collections/maps
 ```
 
 ## Behaviour
@@ -75,7 +75,7 @@ uv run ta_upload.py /data/images --api https://api.timeatlas.eu/v1 --team <team-
 
 ## Output
 
-A progress line every 30 seconds shows the files done, the bytes sent including the uploads still running, the average and recent rate, and an estimated time left. Failed attempts do not count toward the rate. The line also shows the number of retries and any pause for the rate limit. Each run writes a JSON lines log, `upload-log-<time>.jsonl` by default, with one line per file:
+A progress line every 30 seconds shows the files done, the bytes sent including the uploads still running, the average and recent rate, and an estimated time left. Failed attempts do not count toward the rate. The line also shows the number of retries and any pause for the rate limit. Each run writes a JSON lines log, `logs/upload-log-<time>.jsonl` by default, with one line per file:
 
 | Status | Meaning |
 | --- | --- |
@@ -92,12 +92,55 @@ A progress line every 30 seconds shows the files done, the bytes sent including 
 
 The last line of the log holds a summary with the rates and the per-file durations. The exit code is 0 when every file is uploaded or already on the server. It is 1 when some files have one of the statuses `conflict`, `duplicate`, `too_large`, `unreadable`, `rejected`, `mismatch`, `failed` or `fatal`, 2 for a configuration error, and 130 when the run was stopped.
 
-## Options for tests
+## Options
 
-- `--concurrency N` sets the number of parallel uploads (default 2).
-- `--no-skip` uploads files that the server already has, to measure throughput again with the same files. Use a new `--folder` for each test run.
-- `--limit N` uploads at most N files.
-- `--max-rate MB` limits the speed of each upload in MB/s, to simulate a slow link.
+A setting can be given as an option on the command line, as an environment variable, or in the file given with `--env-file`. The command line wins over the environment, which wins over the file. Only the variables in these tables are accepted in the file.
+
+### Where to upload
+
+| Option | Setting | Default | Use |
+| --- | --- | --- | --- |
+| first argument | `TIME_ATLAS_LOCAL_FOLDER` | required | The local folder to upload. Its subfolders become folders in the team's files. |
+| `--api URL` | `TIME_ATLAS_API` | required | The API base URL, for example `https://api.timeatlas.eu/v1`. |
+| `--team UUID` | `TIME_ATLAS_TEAM` | required | The team that receives the files. |
+| `--team-folder PATH` | `TIME_ATLAS_TEAM_FOLDER` | the team's top folder | The team folder that receives the tree, for example `collections/maps`. |
+| `--token-file FILE` | `TIME_ATLAS_TOKEN` | required | The file that holds the API token. The setting holds the token itself. |
+| `--env-file FILE` | | none | A file with settings, one `KEY=VALUE` per line. |
+
+### What to upload
+
+| Option | Default | Use |
+| --- | --- | --- |
+| `--extensions LIST` | `jpg,jpeg,png,tif,tiff,jp2` | The file extensions to upload, separated by commas. |
+| `--max-bytes N` | 500 MiB | Larger files are skipped and reported as `too_large`. The server refuses files over 500 MiB. |
+| `--limit N` | none | Uploads at most N files, to try a few first. |
+
+### Speed and retries
+
+| Option | Default | Use |
+| --- | --- | --- |
+| `--concurrency N` | 2 | The number of parallel uploads. See [Usage](#usage) for how to choose it. |
+| `--retries N` | 5 | The retries per file after a network or server error. |
+| `--timeout SECONDS` | 900 | An upload that makes no progress for this long is given up. |
+| `--max-rate MB` | none | Limits the speed of each upload in MB/s, to simulate a slow link. |
+
+### Checks
+
+| Option | Use |
+| --- | --- |
+| `--dry-run` | Lists the files, their size distribution and the files it would skip, then stops. |
+| `--verify` | Also compares the checksum of the files the server already has. See [Behaviour](#behaviour). |
+| `--no-skip` | Uploads files that the server already has, to measure the speed again with the same files. Use a new `--team-folder` for each test run. |
+
+### Output
+
+| Option | Setting | Default | Use |
+| --- | --- | --- | --- |
+| `--log-folder FOLDER` | `TIME_ATLAS_LOG_FOLDER` | `logs` | The folder for the logs, one file per run. It is created if missing. |
+| `--progress-interval SECONDS` | | 30 | The time between progress lines. |
+| `--quiet` | | off | Prints no line per uploaded file. Progress lines and problems are still printed. |
+
+## Test runs
 
 A test folder can be deleted with all its files:
 

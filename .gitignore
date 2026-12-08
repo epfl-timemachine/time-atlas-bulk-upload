@@ -1,4 +1,4 @@
-upload-log-*.jsonl
+logs/
 test-data/
 *.png
 __pycache__/

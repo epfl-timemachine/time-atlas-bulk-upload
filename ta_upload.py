@@ -44,12 +44,14 @@ LIST_PAGE_SIZE = 500
 RATE_WINDOW_SECONDS = 300
 INTERRUPT_REPEAT_SECONDS = 0.3
 TOKEN_VARIABLE = "TIME_ATLAS_TOKEN"
+DEFAULT_LOG_FOLDER = "logs"
 # settings that can come from the environment or an --env-file, as defaults for the options of the same name
 SETTINGS = {
-    "TIME_ATLAS_SOURCE": "source",
+    "TIME_ATLAS_LOCAL_FOLDER": "source",
     "TIME_ATLAS_API": "api",
     "TIME_ATLAS_TEAM": "team",
-    "TIME_ATLAS_FOLDER": "folder",
+    "TIME_ATLAS_TEAM_FOLDER": "team_folder",
+    "TIME_ATLAS_LOG_FOLDER": "log_folder",
     TOKEN_VARIABLE: None,
 }
 PROBLEM_STATUSES = ("failed", "rejected", "mismatch", "conflict", "duplicate", "too_large", "unreadable", "fatal")
@@ -815,17 +817,17 @@ def read_env_file(path: Path) -> dict[str, str]:
     return values
 
 
-def parse_args(argv: list[str] | None) -> argparse.Namespace:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Upload a folder tree of images to a Time Atlas team. Subfolders become folders in the team's files.",
     )
-    parser.add_argument("source", type=Path, nargs="?", help="local folder to upload (or TIME_ATLAS_SOURCE)")
+    parser.add_argument("source", metavar="local_folder", type=Path, nargs="?", help="local folder to upload (or TIME_ATLAS_LOCAL_FOLDER)")
     parser.add_argument("--env-file", type=Path, help="file with TIME_ATLAS_* settings, one KEY=VALUE per line")
     parser.add_argument("--api", help="API base URL, for example https://api.timeatlas.eu/v1 (or TIME_ATLAS_API)")
     parser.add_argument("--team", help="team UUID (or TIME_ATLAS_TEAM)")
     parser.add_argument("--token-file", type=Path, help=f"file that holds the API token (default: the {TOKEN_VARIABLE} variable)")
     parser.add_argument(
-        "--folder", help="team folder that receives the tree, for example collections/maps (or TIME_ATLAS_FOLDER)"
+        "--team-folder", help="team folder that receives the tree, for example collections/maps (or TIME_ATLAS_TEAM_FOLDER)"
     )
     parser.add_argument("--concurrency", type=int, default=2, help="parallel uploads (default 2)")
     parser.add_argument("--extensions", default=DEFAULT_EXTENSIONS, help=f"file extensions to upload (default {DEFAULT_EXTENSIONS})")
@@ -841,9 +843,14 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     )
     parser.add_argument("--no-skip", action="store_true", help="upload files that the server already has, for performance tests")
     parser.add_argument("--dry-run", action="store_true", help="show what would be uploaded and stop")
-    parser.add_argument("--log", type=Path, help="JSON lines log (default upload-log-<time>.jsonl in the current folder)")
+    parser.add_argument("--log-folder", type=Path, help="folder for the JSON lines logs, one per run (default logs, or TIME_ATLAS_LOG_FOLDER)")
     parser.add_argument("--progress-interval", type=float, default=30, help="seconds between progress lines (default 30)")
     parser.add_argument("--quiet", action="store_true", help="print no line per uploaded file")
+    return parser
+
+
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = build_parser()
     args = parser.parse_args(argv)
 
     # options given on the command line win over the environment, which wins over the env file
@@ -860,19 +867,35 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     }
     for key, option in SETTINGS.items():
         if option and getattr(args, option) is None and args.settings.get(key):
-            setattr(args, option, Path(args.settings[key]) if option == "source" else args.settings[key])
+            setattr(args, option, Path(args.settings[key]) if option in ("source", "log_folder") else args.settings[key])
+    variables = {option: key for key, option in SETTINGS.items() if option}
     for option in ("source", "api", "team"):
         if getattr(args, option) is None:
-            name = option if option == "source" else f"--{option}"
-            parser.error(f"{name} is required; give it on the command line or set TIME_ATLAS_{option.upper()}")
+            name = "the local folder" if option == "source" else f"--{option}"
+            parser.error(f"{name} is required; give it on the command line or set {variables[option]}")
 
     if args.verify and args.no_skip:
         parser.error("--verify and --no-skip cannot be used together")
     if args.concurrency < 1:
         parser.error("--concurrency must be at least 1")
-    if args.folder and (args.folder.startswith("/") or ".." in args.folder.split("/")):
-        parser.error("--folder must be a relative path without '..'")
+    if args.team_folder and (args.team_folder.startswith("/") or ".." in args.team_folder.split("/")):
+        parser.error("--team-folder must be a relative path without '..'")
+    if args.log_folder is None:
+        args.log_folder = Path(DEFAULT_LOG_FOLDER)
     return args
+
+
+def new_log(folder: Path) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"upload-log-{datetime.now():%Y%m%d-%H%M%S}"
+    for suffix in ("", *(f"-{n}" for n in range(2, 100))):
+        path = folder / f"{name}{suffix}.jsonl"
+        try:
+            path.open("x").close()
+        except FileExistsError:
+            continue
+        return path
+    raise FileExistsError(f"too many logs named {name} in {folder}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -882,7 +905,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Not a folder: {source}", file=sys.stderr)
         return 2
     extensions = {e.strip().lower().lstrip(".") for e in args.extensions.split(",") if e.strip()}
-    log_path = args.log or Path(f"upload-log-{datetime.now():%Y%m%d-%H%M%S}.jsonl")
+    try:
+        log_path = new_log(args.log_folder)
+    except OSError as error:
+        print(f"Cannot write a log in {args.log_folder}: {error}", file=sys.stderr)
+        return 2
     output = Output(log_path, args.quiet)
 
     try:
@@ -890,7 +917,7 @@ def main(argv: list[str] | None = None) -> int:
         api = Api(args.api, args.team, read_token(args), args.concurrency, args.timeout, max_rate)
         api.check_access()
         output.say(f"Scanning {source}")
-        items, unreadable = scan(source, args.folder, extensions)
+        items, unreadable = scan(source, args.team_folder, extensions)
         pending, skipped = plan(api, items, args, output)
         skipped = unreadable + skipped
     except FatalError as error:
@@ -908,7 +935,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     output.log({
-        "event": "start", "source": str(source), "api": args.api, "team": args.team, "folder": args.folder,
+        "event": "start", "source": str(source), "api": args.api, "team": args.team, "folder": args.team_folder,
         "concurrency": args.concurrency, "pending_files": len(pending), "pending_bytes": sum(i.size for i in pending),
     })
     for item, reason, detail in skipped:

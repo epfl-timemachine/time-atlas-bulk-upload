@@ -104,7 +104,7 @@ class UploadTest(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()
-        self.log = self.root / "log.jsonl"
+        self.logs = self.root / "logs"
         self.api = FakeApi()
         transport = httpx.MockTransport(self.api.handle)
         for patch in (
@@ -124,11 +124,12 @@ class UploadTest(unittest.TestCase):
         return path
 
     def run_upload(self, *extra: str) -> tuple[int, list[dict]]:
-        argv = [str(self.source), "--api", "http://api.test/v1", "--team", TEAM, "--quiet", "--log", str(self.log)]
+        argv = [str(self.source), "--api", "http://api.test/v1", "--team", TEAM, "--quiet", "--log-folder", str(self.logs)]
         with mock.patch("sys.stdout"):
             code = ta_upload.main([*argv, *extra])
-        records = [json.loads(line) for line in self.log.read_text().splitlines()]
-        self.log.unlink()
+        (log,) = self.logs.iterdir()
+        records = [json.loads(line) for line in log.read_text().splitlines()]
+        log.unlink()
         return code, records
 
     @staticmethod
@@ -190,7 +191,7 @@ class UploadTest(unittest.TestCase):
         self.run_upload()
         self.api.malformed_entries = True
         with mock.patch("sys.stderr"), mock.patch("sys.stdout"):
-            code = ta_upload.main([str(self.source), "--api", "http://api.test/v1", "--team", TEAM, "--log", str(self.log)])
+            code = ta_upload.main([str(self.source), "--api", "http://api.test/v1", "--team", TEAM, "--log-folder", str(self.logs)])
         self.assertEqual((code, self.api.posts), (2, 1))
 
     def test_write_error_after_store_is_found_without_sending_again(self):
@@ -270,7 +271,7 @@ class UploadTest(unittest.TestCase):
         with mock.patch.object(ta_upload, "file_sha256", interrupted_read), mock.patch("sys.stderr"):
             code = ta_upload.main(
                 [str(self.source), "--api", "http://api.test/v1", "--team", TEAM, "--verify", "--quiet", "--concurrency", "1",
-                 "--log", str(self.log)]
+                 "--log-folder", str(self.logs)]
             )
         self.assertEqual(code, 130)
         self.assertLess(len(reads), 20)
@@ -371,27 +372,50 @@ class SettingsTest(unittest.TestCase):
     def test_env_file_gives_all_settings(self):
         args = self.parse(
             "# upload settings\n"
-            "TIME_ATLAS_SOURCE=/data/images\n"
+            "TIME_ATLAS_LOCAL_FOLDER=/data/images\n"
             "export TIME_ATLAS_API='https://api.test/v1'\n"
             'TIME_ATLAS_TEAM="team-uuid"\n'
-            "TIME_ATLAS_FOLDER=collections/maps\n"
+            "TIME_ATLAS_TEAM_FOLDER=collections/maps\n"
             "TIME_ATLAS_TOKEN=secret\n"
         )
         self.assertEqual(
-            (args.source, args.api, args.team, args.folder, ta_upload.read_token(args)),
-            (Path("/data/images"), "https://api.test/v1", "team-uuid", "collections/maps", "secret"),
+            (args.source, args.api, args.team, args.team_folder, ta_upload.read_token(args), args.log_folder),
+            (Path("/data/images"), "https://api.test/v1", "team-uuid", "collections/maps", "secret", Path("logs")),
         )
 
     def test_command_line_wins_over_environment_which_wins_over_the_file(self):
-        os.environ["TIME_ATLAS_FOLDER"] = "from/environment"
+        os.environ["TIME_ATLAS_TEAM_FOLDER"] = "from/environment"
         os.environ["TIME_ATLAS_TEAM"] = "environment-team"
         args = self.parse(
-            "TIME_ATLAS_SOURCE=/data\nTIME_ATLAS_API=https://api.test/v1\nTIME_ATLAS_TEAM=file-team\n"
-            "TIME_ATLAS_FOLDER=from/file\n",
-            "--folder",
+            "TIME_ATLAS_LOCAL_FOLDER=/data\nTIME_ATLAS_API=https://api.test/v1\nTIME_ATLAS_TEAM=file-team\n"
+            "TIME_ATLAS_TEAM_FOLDER=from/file\n",
+            "--team-folder",
             "from/command-line",
         )
-        self.assertEqual((args.folder, args.team), ("from/command-line", "environment-team"))
+        self.assertEqual((args.team_folder, args.team), ("from/command-line", "environment-team"))
+
+    def test_log_folder_comes_from_the_settings(self):
+        args = self.parse(
+            "TIME_ATLAS_LOCAL_FOLDER=/data\nTIME_ATLAS_API=https://api.test/v1\nTIME_ATLAS_TEAM=team\n"
+            "TIME_ATLAS_LOG_FOLDER=/var/log/uploads\n"
+        )
+        self.assertEqual(args.log_folder, Path("/var/log/uploads"))
+
+    def test_runs_in_the_same_second_get_their_own_log(self):
+        with tempfile.TemporaryDirectory() as folder:
+            first, second = ta_upload.new_log(Path(folder) / "logs"), ta_upload.new_log(Path(folder) / "logs")
+        self.assertNotEqual(first, second)
+
+    def test_readme_lists_every_option(self):
+        readme = (Path(ta_upload.__file__).parent / "README.md").read_text()
+        parser_options = [
+            option
+            for action in ta_upload.build_parser()._actions
+            for option in action.option_strings
+            if option.startswith("--") and option != "--help"
+        ]
+        self.assertEqual([option for option in parser_options if f"`{option}" not in readme], [])
+        self.assertEqual([key for key in ta_upload.SETTINGS if f"`{key}`" not in readme], [])
 
     def test_unknown_setting_is_refused(self):
         with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
@@ -399,7 +423,7 @@ class SettingsTest(unittest.TestCase):
 
     def test_missing_required_setting_is_refused(self):
         with mock.patch("sys.stderr") as stderr, self.assertRaises(SystemExit):
-            self.parse("TIME_ATLAS_SOURCE=/data\nTIME_ATLAS_API=https://api.test/v1\n")
+            self.parse("TIME_ATLAS_LOCAL_FOLDER=/data\nTIME_ATLAS_API=https://api.test/v1\n")
         written = "".join(call.args[0] for call in stderr.write.call_args_list)
         self.assertIn("TIME_ATLAS_TEAM", written)
 
