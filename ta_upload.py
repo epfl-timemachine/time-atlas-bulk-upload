@@ -819,33 +819,51 @@ def read_env_file(path: Path) -> dict[str, str]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Upload a folder tree of files to a Time Atlas team. Subfolders become folders in the team's files.",
+        description="Upload a folder tree of files to a Time Atlas team.\nSubfolders become folders in the team's files.",
+        epilog="example: %(prog)s --env-file upload.env --dry-run\nThe README explains the settings file, the statuses in the log and the exit codes.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("source", metavar="local_folder", type=Path, nargs="?", help="local folder to upload (or TIME_ATLAS_LOCAL_FOLDER)")
-    parser.add_argument("--env-file", type=Path, help="file with TIME_ATLAS_* settings, one KEY=VALUE per line")
-    parser.add_argument("--api", help="API base URL, for example https://api.timeatlas.eu/v1 (or TIME_ATLAS_API)")
-    parser.add_argument("--team", help="team UUID (or TIME_ATLAS_TEAM)")
-    parser.add_argument("--token-file", type=Path, help=f"file that holds the API token (default: the {TOKEN_VARIABLE} variable)")
-    parser.add_argument(
-        "--team-folder", help="team folder that receives the tree, for example collections/maps (or TIME_ATLAS_TEAM_FOLDER)"
+
+    where = parser.add_argument_group("where to upload")
+    where.add_argument("source", metavar="LOCAL_FOLDER", type=Path, nargs="?", help="local folder to upload (or TIME_ATLAS_LOCAL_FOLDER)")
+    where.add_argument("--api", metavar="URL", help="API base URL, for example https://api.timeatlas.eu/v1 (or TIME_ATLAS_API)")
+    where.add_argument("--team", metavar="UUID", help="team UUID (or TIME_ATLAS_TEAM)")
+    where.add_argument(
+        "--team-folder", metavar="PATH", help="team folder that receives the tree, for example collections/maps (or TIME_ATLAS_TEAM_FOLDER)"
     )
-    parser.add_argument("--concurrency", type=int, default=2, help="parallel uploads (default 2)")
-    parser.add_argument("--extensions", default=DEFAULT_EXTENSIONS, help=f"file extensions to upload (default {DEFAULT_EXTENSIONS}, the image formats)")
-    parser.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES, help="skip larger files (default 500 MiB, the server limit)")
-    parser.add_argument("--limit", type=int, help="upload at most this many files, for tests")
-    parser.add_argument("--retries", type=int, default=5, help="retries per file after a network or server error (default 5)")
-    parser.add_argument("--timeout", type=float, default=900, help="seconds without progress before an upload is given up (default 900)")
-    parser.add_argument("--max-rate", type=float, help="upload speed limit per file in MB/s, to simulate a slow link")
-    parser.add_argument(
+    where.add_argument(
+        "--token-file", metavar="FILE", type=Path, help=f"file that holds the API token (or {TOKEN_VARIABLE}, which holds the token itself)"
+    )
+    where.add_argument("--env-file", metavar="FILE", type=Path, help="file with TIME_ATLAS_* settings, one KEY=VALUE per line")
+
+    what = parser.add_argument_group("what to upload")
+    what.add_argument("--extensions", metavar="LIST", default=DEFAULT_EXTENSIONS, help=f"file extensions to upload (default {DEFAULT_EXTENSIONS})")
+    what.add_argument("--max-bytes", metavar="N", type=int, default=DEFAULT_MAX_BYTES, help="skip larger files (default 500 MiB, the server limit)")
+
+    checks = parser.add_argument_group("checks")
+    checks.add_argument("--dry-run", action="store_true", help="show what would be uploaded and stop")
+    checks.add_argument("--limit", metavar="N", type=int, help="upload at most N files, to try a few first")
+    checks.add_argument(
         "--verify",
         action="store_true",
         help="compare the checksum of files the server already has, which reads them all from disk again",
     )
-    parser.add_argument("--no-skip", action="store_true", help="upload files that the server already has, for performance tests")
-    parser.add_argument("--dry-run", action="store_true", help="show what would be uploaded and stop")
-    parser.add_argument("--log-folder", type=Path, help="folder for the JSON lines logs, one per run (default logs, or TIME_ATLAS_LOG_FOLDER)")
-    parser.add_argument("--progress-interval", type=float, default=30, help="seconds between progress lines (default 30)")
-    parser.add_argument("--quiet", action="store_true", help="print no line per uploaded file")
+
+    speed = parser.add_argument_group("speed and retries")
+    speed.add_argument("--concurrency", metavar="N", type=int, default=2, help="parallel uploads (default 2)")
+    speed.add_argument("--retries", metavar="N", type=int, default=5, help="retries per file after a network or server error (default 5)")
+    speed.add_argument("--timeout", metavar="SECONDS", type=float, default=900, help="seconds without progress before an upload is given up (default 900)")
+
+    output = parser.add_argument_group("output")
+    output.add_argument("--quiet", action="store_true", help="print no line per uploaded file")
+    output.add_argument("--progress-interval", metavar="SECONDS", type=float, default=30, help="seconds between progress lines (default 30)")
+    output.add_argument(
+        "--log-folder", metavar="FOLDER", type=Path, help="folder for the JSON lines logs, one per run (default logs, or TIME_ATLAS_LOG_FOLDER)"
+    )
+
+    tests = parser.add_argument_group("for tests")
+    tests.add_argument("--no-skip", action="store_true", help="upload files that the server already has, to measure the speed again")
+    tests.add_argument("--max-rate", metavar="MBPS", type=float, help="upload speed limit per file in MB/s, to simulate a slow link")
     return parser
 
 
